@@ -1,35 +1,129 @@
 # Bottle Material Classification
 
-A Windows desktop application that uses a webcam and a TensorFlow/Keras
-MobileNetV2 model to classify a bottle image into exactly four material
-classes:
+A Windows webcam application for detecting and classifying bottles and
+containers by material. The live application uses an Ultralytics YOLO
+object-detection model and displays a bounding box, class, and confidence for
+each detection.
 
-- **aluminium** — aluminium containers / cans
-- **glass** — glass containers
-- **plastic** — plastic containers (excluding HDPE bottles)
-- **hdpe** — HDPE containers
+The detector uses these four classes, in this exact order:
 
-The app shows a live camera preview, predicts periodically, displays a
-confidence score, and can switch between detected cameras.
+| ID | Class | Scope |
+| --- | --- | --- |
+| 0 | `aluminium` | Aluminium containers and cans |
+| 1 | `glass` | Glass containers |
+| 2 | `hdpe` | HDPE containers |
+| 3 | `plastic` | Other plastic containers, including PET |
 
-> This project is an image **classifier**, not an object detector. It classifies
-> the whole camera frame; it does not draw bounding boxes or independently
-> classify several bottles in one frame. Keep one bottle prominent in the view
-> for the most meaningful prediction.
+## Project layout
 
-## Project files
+```text
+assets/                                  # Local data; not tracked by Git
+  aluminium/                             # Image-classifier data
+  glass/
+  hdpe/
+  plastic/
+  YOLO_imgs/                             # Flat YOLO image/.txt pairs
+  aluminium_yolo/
+    train/{images,labels}/
+    valid/{images,labels}/
+    test/{images,labels}/
+  pet_yolo/
+    train/{images,labels}/
+    valid/{images,labels}/
+machine_model/machine_model/
+  train.py                               # MobileNetV2 image classifier
+  train_yolo.py                          # Four-class YOLO detector
+live_camera.py                           # Webcam detector
+```
 
-- `live_camera.py` — live webcam classification app.
-- `machine_model/machine_model/train.py` — trains the four-class model.
-- `machine_model/machine_model/test_model.py` — backward-compatible launcher
-  for the live camera app.
-- `class_names.json` — exact output label order.
-- `model_terbaik.keras` — generated model file; not committed to Git.
-- `assets/` — local training dataset; intentionally excluded from Git.
+`assets/` is excluded from Git. Keep image and label files locally in the
+layouts above; for YOLO datasets, image and label filenames must have matching
+stems (for example, `images/item.jpg` and `labels/item.txt`).
 
-## 1. Prepare the dataset
+### Detector data preparation
 
-Create this structure in the repository root:
+Run the detector training script from the repository root:
+
+```powershell
+python machine_model/machine_model/train_yolo.py
+```
+
+The script combines the available data as follows:
+
+- `assets/YOLO_imgs/`: reads flat image and YOLO `.txt` pairs, then makes a
+  deterministic 80/20 train/validation split.
+- `assets/aluminium_yolo/`: reads the `train`, `test`, and `valid` splits;
+  its `train` and `test` images are used for training, and `valid` images
+  for validation.
+- `assets/pet_yolo/`: reads `train` and `valid`. Polygon annotations are
+  converted to bounding boxes and assigned to class ID 3 (`plastic`). The
+  converted data is generated under `assets/_pet_yolo_bbox/`.
+
+YOLO annotations must use normalized coordinates in the standard YOLO format.
+The detector expects four class IDs (`0`–`3`) for `YOLO_imgs` and
+`aluminium_yolo`. PET annotations are remapped to `plastic` by the training
+script. The generated training/validation image lists and dataset YAML are
+stored in `machine_model/machine_model/`.
+
+The best detector is saved to
+`runs/bottle_detector/weights/best.pt`. Training also uses `yolo11s.pt` as its
+starting model; Ultralytics may download that weight if it is not present
+locally. Training output, generated dataset files, and model weights are local
+artifacts and are not tracked by Git.
+
+## Installation (Windows)
+
+From PowerShell in the repository root:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+For the legacy native-Windows DirectML setup, use Python 3.10 and the separate
+GPU environment instead:
+
+```powershell
+py -3.10 -m venv .venv-gpu
+.\.venv-gpu\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements-gpu.txt
+```
+
+`requirements-gpu.txt` pins an older TensorFlow/DirectML stack; use it only
+when that compatibility setup is needed. The standard requirements are used
+for YOLO training and the webcam detector.
+
+## Run the webcam detector
+
+Train the detector first, then run:
+
+```powershell
+python live_camera.py
+```
+
+The application scans camera indexes 0–5 and opens the first working webcam.
+It runs detection every few frames, uses a confidence threshold of 0.40, and
+shows the current detection count.
+
+- **Q** — quit.
+- **C** — switch to another working camera.
+
+If `runs/bottle_detector/weights/best.pt` is missing, train the detector first.
+The older launcher remains available:
+
+```powershell
+python machine_model/machine_model/test_model.py
+```
+
+## Separate image-classification model
+
+`machine_model/machine_model/train.py` is a separate MobileNetV2 image
+classifier. It classifies an entire image as one of the four materials; it
+does not produce bounding boxes and is not used by `live_camera.py`. Its
+expected image folders are:
 
 ```text
 assets/
@@ -39,91 +133,27 @@ assets/
   plastic/
 ```
 
-Put only images that belong to the matching class into each folder. The
-training script uses the folder name as the image label and ignores any YOLO
-`.txt` annotation files that may sit beside the images. Inspect each image and
-assign it to its actual material class; filenames alone may not be reliable.
-
-Remove unrelated objects such as mugs, cups, and tumblers unless the research
-scope explicitly includes them as bottles. Aim for a balanced dataset with
-varied lighting, backgrounds, camera angles, bottle colors, and shapes. Keep
-separate real-world test images out of the training dataset.
-
-The training script checks for at least 5 images per class to make a split.
-This is only a technical minimum, not enough data for a reliable model.
-More varied, correctly labeled examples are strongly recommended.
-
-**Class definition:** decide whether the aluminium class means aluminium
-bottles only or also beverage cans. If the research topic is specifically
-bottles, do not silently include cans; define and apply the scope consistently.
-
-## 2. Install dependencies (Windows)
-
-Open PowerShell or Command Prompt in the repository root. Create and activate
-a virtual environment:
-
-```powershell
-py -m venv .venv
-.venv\Scripts\activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-TensorFlow installation depends on the installed Python version and hardware.
-If installation fails, use a Python version supported by the TensorFlow release
-available for your Windows setup.
-
-## 3. Train the four-class model
-
-From the repository root:
+Train it with:
 
 ```powershell
 python machine_model/machine_model/train.py
 ```
 
-The script checks that the dataset contains exactly the four expected
-folders, uses an 80/20 training/validation split, and saves:
+It saves `model_terbaik.keras` and updates `class_names.json`. The classifier
+script currently requires these to be the only directories directly under
+`assets/`; the YOLO dataset folders shown above cause its directory check to
+fail. Keep the classifier dataset in a separate workspace or adapt that
+script before using this legacy training path alongside the YOLO datasets.
 
-- `model_terbaik.keras` — best model selected by validation accuracy.
-- `class_names.json` — exact output order used by the model.
+## Evaluation notes
 
-The model file is generated locally and is not included in this repository.
-Do not run the webcam app until training has completed successfully.
-
-## 4. Run live webcam classification
-
-From the repository root:
-
-```powershell
-python live_camera.py
-```
-
-Controls:
-
-- **Q** — quit the application.
-- **C** — switch to another detected camera.
-
-The app scans camera indexes 0–5 and opens the first working camera. It runs
-inference every few frames to keep the preview responsive. Predictions below
-60% confidence are displayed as **Uncertain / not recognized**. This threshold
-is a starting point and should be calibrated using a separate validation/test
-set; it is not a guarantee that an uncertain prediction is truly an unknown
-object.
-
-You can also launch it through the old script path:
-
-```powershell
-python machine_model/machine_model/test_model.py
-```
-
-## Evaluation and limitations
-
-- The model predicts one label for the entire frame. Keep one bottle centered
-  and clearly visible.
-- It does not detect bottle boundaries, count objects, or handle multiple
-  bottles independently.
-- Confidence is not the same as accuracy. Evaluate on held-out images and
-  report a confusion matrix, precision, recall, and F1-score.
-- Avoid near-duplicate photos of the same physical bottle in both training and
-  validation/test sets; this can make evaluation look better than real-world
-  performance.
+- The webcam detector can locate multiple objects in a frame; detections
+  depend on the quality and coverage of the training annotations.
+- The aluminium dataset's `test` split is currently included in detector
+  training by `train_yolo.py`. Do not treat it as a held-out evaluation set.
+- The PET dataset currently has `train` and `valid` splits only.
+- Evaluate on independent, held-out images and report appropriate metrics
+  such as precision, recall, and mAP. Avoid near-duplicate images across
+  training and evaluation splits.
+- Define the research scope consistently: decide whether aluminium includes
+  cans, and whether PET belongs in the broader `plastic` class.
