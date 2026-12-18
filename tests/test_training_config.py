@@ -80,5 +80,5 @@ def test_verify_test_split_ready_fails_when_empty(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="Test split contains no images"):
+    with pytest.raises(ValueError, match="Dataset validation failed before evaluation"):
         verify_test_split_ready(data_yaml)

@@ -12,34 +12,33 @@ from src.config import (
     DEFAULT_CLASS_NAMES_PATH,
     DEFAULT_DATASET_YAML_PATH,
     DEFAULT_MODEL_PATH,
-    IMAGE_EXTENSIONS,
     PROJECT_ROOT,
     load_and_validate_class_names_json,
     load_and_validate_dataset_yaml,
     resolve_dataset_path,
     validate_class_names,
 )
+from src.dataset.prepare import ValidationReport, compute_sha256, validate_prepared_dataset
 
 
-def verify_test_split_ready(data_yaml: Path) -> Path:
-    """Verify dataset YAML is valid and the independent test split is non-empty."""
+def verify_test_split_ready(data_yaml: Path) -> tuple[Path, ValidationReport]:
+    """Verify dataset YAML, full dataset integrity, split disjointness, and non-empty test split."""
     config = load_and_validate_dataset_yaml(data_yaml)
     if "test" not in config or not config["test"]:
         raise ValueError(f"Dataset YAML must define a non-empty 'test' split: {data_yaml}")
 
     dataset_root = resolve_dataset_path(config, data_yaml)
-    test_images_dir = dataset_root / str(config["test"])
-    if not test_images_dir.is_dir():
-        raise FileNotFoundError(f"Test split images directory not found: {test_images_dir}")
+    report = validate_prepared_dataset(dataset_root)
+    if not report.is_valid:
+        raise ValueError(
+            "Dataset validation failed before evaluation; aborting.\n"
+            + json.dumps(report.to_dict(), indent=2)
+        )
 
-    test_images = [
-        p for p in test_images_dir.iterdir()
-        if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
-    ]
-    if not test_images:
-        raise ValueError(f"Test split contains no images: {test_images_dir}")
+    if report.split_image_counts.get("test", 0) <= 0:
+        raise ValueError(f"Test split contains no valid images under {dataset_root}")
 
-    return dataset_root
+    return dataset_root, report
 
 
 def format_markdown_report(report: dict[str, Any]) -> str:
@@ -49,8 +48,9 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         "# YOLO Test Evaluation Report",
         "",
         f"- **Timestamp (UTC):** {report['timestamp_utc']}",
-        f"- **Checkpoint:** `{report['weights']}`",
+        f"- **Checkpoint:** `{report['weights']}` (SHA-256: `{report.get('weights_sha256', 'n/a')}`)",
         f"- **Dataset YAML:** `{report['data_yaml']}`",
+        f"- **Manifest SHA-256:** `{report.get('manifest_sha256', 'n/a')}`",
         f"- **Image size:** {report['imgsz']}",
         "",
         "## Overall Metrics",
@@ -84,19 +84,24 @@ def evaluate_model(
     imgsz: int = 640,
     batch: int = 16,
     conf: float = 0.001,
+    model_loader: Any | None = None,
 ) -> dict[str, Any]:
     """Evaluate a YOLO checkpoint on the independent test split and save reports."""
     load_and_validate_class_names_json(class_names_path)
-    dataset_root = verify_test_split_ready(data_yaml)
+    dataset_root, dataset_report = verify_test_split_ready(data_yaml)
 
     if not weights.is_file():
         raise FileNotFoundError(f"Model checkpoint not found: {weights}")
 
-    import torch
-    from ultralytics import YOLO
+    if model_loader is None:
+        from ultralytics import YOLO
 
-    model = YOLO(str(weights))
+        model_loader = YOLO
+
+    model = model_loader(str(weights))
     validate_class_names(model.names, source=f"model checkpoint {weights}")
+
+    import torch
 
     device: Any = 0 if torch.cuda.is_available() else "cpu"
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -134,11 +139,17 @@ def evaluate_model(
     cm = getattr(results, "confusion_matrix", None)
     confusion_matrix = cm.matrix.tolist() if cm is not None and hasattr(cm, "matrix") else None
 
+    manifest_path = dataset_root / "manifest.json"
+    manifest_sha256 = compute_sha256(manifest_path) if manifest_path.is_file() else None
+
     report: dict[str, Any] = {
         "timestamp_utc": timestamp,
         "weights": str(weights),
+        "weights_sha256": compute_sha256(weights),
         "data_yaml": str(data_yaml),
         "dataset_root": str(dataset_root),
+        "manifest_sha256": manifest_sha256,
+        "dataset_validation": dataset_report.to_dict(),
         "imgsz": imgsz,
         "batch": batch,
         "conf": conf,
