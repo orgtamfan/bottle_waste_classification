@@ -1,5 +1,8 @@
-train: D:/Projects/bottle_waste_classification/machine_model/machine_model/yolo_train.txt
-val: D:/Projects/bottle_waste_classification/machine_model/machine_model/yolo_val.txt
+path: ../../assets/combined_yolo
+train: images/train
+val: images/val
+test: images/test
+
 names:
   0: aluminium
   1: glass
