@@ -1,1 +1,0 @@
-"""Bottle waste classification package."""

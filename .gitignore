@@ -7,11 +7,8 @@ __pycache__/
 venv/
 env/
 
-# Training data, models, and generated outputs
+# Training data and exploratory image samples
 /assets/
-/models/
-/outputs/
-/runs/
 /trial/
 
 # IDE and operating-system files
@@ -33,7 +30,6 @@ Thumbs.db
 /model_terbaik.keras
 /model_terbaik.h5
 *.pt
-*.keras
-*.h5
+/runs/
 machine_model/machine_model/yolo_train.txt
 machine_model/machine_model/yolo_val.txt
