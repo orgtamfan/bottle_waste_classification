@@ -1,89 +1,63 @@
-# Bottle Material Classification
+# Bottle Waste Classification
 
-A Windows webcam application for detecting and classifying bottles and
-containers by material. The live application uses an Ultralytics YOLO
-object-detection model and displays a bounding box, class, and confidence for
-each detection.
+A Windows desktop computer-vision application that detects and classifies bottle and container waste in real time using **Ultralytics YOLO** and **OpenCV**.
 
-The detector uses these four classes, in this exact order:
+> **Disclaimer:** Predictions are visual model estimates based on training labels, not laboratory or chemical material verification.
+
+## Supported Classes
+
+The detector uses four canonical classes in this exact order (`class_names.json` and `configs/bottle_dataset.yaml`):
 
 | ID | Class | Scope |
 | --- | --- | --- |
-| 0 | `aluminium` | Aluminium containers and cans |
-| 1 | `glass` | Glass containers |
-| 2 | `hdpe` | HDPE containers |
-| 3 | `plastic` | Other plastic containers, including PET |
+| `0` | `aluminium` | Aluminium containers and cans |
+| `1` | `glass` | Glass bottles and containers |
+| `2` | `hdpe` | HDPE containers |
+| `3` | `plastic` | Other plastic containers in scope, including PET |
 
-## Project layout
+## Repository Structure
 
 ```text
-assets/                                  # Local data; not tracked by Git
-  aluminium/                             # Image-classifier data
-  glass/
-  hdpe/
-  plastic/
-  YOLO_imgs/                             # Flat YOLO image/.txt pairs
-  aluminium_yolo/
-    train/{images,labels}/
-    valid/{images,labels}/
-    test/{images,labels}/
-  pet_yolo/
-    train/{images,labels}/
-    valid/{images,labels}/
-machine_model/machine_model/
-  train.py                               # MobileNetV2 image classifier
-  train_yolo.py                          # Four-class YOLO detector
-live_camera.py                           # Webcam detector
+bottle_waste_classification/
+├── configs/
+│   └── bottle_dataset.yaml       # Canonical YOLO dataset config
+├── docs/
+│   ├── dataset.md                # Dataset sources, splits, and validation
+│   └── evaluation.md             # Independent test evaluation guide
+├── src/
+│   ├── config.py                 # Canonical class mapping & validation
+│   ├── dataset/prepare.py        # Deterministic dataset prep & leak checks
+│   ├── detection/
+│   │   ├── detector.py           # YOLO detector wrapper & drawing
+│   │   └── live_camera.py        # Windows webcam application
+│   ├── training/
+│   │   ├── train_yolo.py         # Reproducible YOLO training
+│   │   └── train_classifier.py   # Optional MobileNetV2 experiment
+│   ├── classification/
+│   │   └── classifier.py         # Optional MobileNetV2 dataset contract
+│   └── evaluation/evaluate.py    # Independent test-set evaluation
+├── tests/                        # Automated pytest suite
+├── class_names.json              # Canonical class list
+├── live_camera.py                # Root webcam launcher
+├── requirements.txt              # Standard CPU/YOLO dependencies
+└── requirements-gpu.txt          # Legacy DirectML Python 3.10 environment
 ```
-
-`assets/` is excluded from Git. Keep image and label files locally in the
-layouts above; for YOLO datasets, image and label filenames must have matching
-stems (for example, `images/item.jpg` and `labels/item.txt`).
-
-### Detector data preparation
-
-Run the detector training script from the repository root:
-
-```powershell
-python machine_model/machine_model/train_yolo.py
-```
-
-The script combines the available data as follows:
-
-- `assets/YOLO_imgs/`: reads flat image and YOLO `.txt` pairs, then makes a
-  deterministic 80/20 train/validation split.
-- `assets/aluminium_yolo/`: reads the `train`, `test`, and `valid` splits;
-  its `train` and `test` images are used for training, and `valid` images
-  for validation.
-- `assets/pet_yolo/`: reads `train` and `valid`. Polygon annotations are
-  converted to bounding boxes and assigned to class ID 3 (`plastic`). The
-  converted data is generated under `assets/_pet_yolo_bbox/`.
-
-YOLO annotations must use normalized coordinates in the standard YOLO format.
-The detector expects four class IDs (`0`–`3`) for `YOLO_imgs` and
-`aluminium_yolo`. PET annotations are remapped to `plastic` by the training
-script. The generated training/validation image lists and dataset YAML are
-stored in `machine_model/machine_model/`.
-
-The best detector is saved to
-`runs/bottle_detector/weights/best.pt`. Training also uses `yolo11s.pt` as its
-starting model; Ultralytics may download that weight if it is not present
-locally. Training output, generated dataset files, and model weights are local
-artifacts and are not tracked by Git.
 
 ## Installation (Windows)
 
 From PowerShell in the repository root:
 
 ```powershell
-py -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-For the legacy native-Windows DirectML setup, use Python 3.10 and the separate
-GPU environment instead:
+### GPU Notes
+
+- **NVIDIA CUDA GPU (recommended):** Install a CUDA-enabled PyTorch build matching your driver after activating `.venv`, then install `requirements.txt`.
+- **Legacy Windows DirectML (optional MobileNetV2 experiment only):** Use Python 3.10 in a separate `.venv-gpu` environment:
 
 ```powershell
 py -3.10 -m venv .venv-gpu
@@ -92,68 +66,81 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements-gpu.txt
 ```
 
-`requirements-gpu.txt` pins an older TensorFlow/DirectML stack; use it only
-when that compatibility setup is needed. The standard requirements are used
-for YOLO training and the webcam detector.
+## Dataset Preparation
 
-## Run the webcam detector
+Place local source datasets under `assets/` (`YOLO_imgs/`, `aluminium_yolo/`, `pet_yolo/`). Datasets are gitignored.
 
-Train the detector first, then run:
+Prepare the combined, leak-free YOLO dataset and verify split disjointness:
+
+```powershell
+python -m src.dataset.prepare --seed 42
+```
+
+To validate an existing prepared dataset without modifying files:
+
+```powershell
+python -m src.dataset.prepare --validate-only
+```
+
+See [docs/dataset.md](docs/dataset.md) for source mapping rules and manifest details.
+
+## Training (YOLO Detector)
+
+```powershell
+python -m src.training.train_yolo --epochs 50 --batch 32
+```
+
+Training validates `class_names.json`, `configs/bottle_dataset.yaml`, and dataset split integrity before starting. Each run saves metadata (`run_metadata.json`) and checkpoints under `outputs/runs/<run_name>_<timestamp>/`, then promotes `best.pt` to `models/best.pt` (backing up any prior `models/best.pt`).
+
+## Evaluation
+
+Evaluate the trained checkpoint on the independent `test` split:
+
+```powershell
+python -m src.evaluation.evaluate --weights models/best.pt --data configs/bottle_dataset.yaml
+```
+
+Reports are saved to `outputs/evaluation/eval_<timestamp>/` (`metrics.json` and `metrics.md`). See [docs/evaluation.md](docs/evaluation.md).
+
+## Live Webcam Detection
+
+Ensure `models/best.pt` exists (or pass `--weights path\to\best.pt`), then run:
 
 ```powershell
 python live_camera.py
 ```
 
-The application scans camera indexes 0–5 and opens the first working webcam.
-It runs detection every few frames, uses a confidence threshold of 0.40, and
-shows the current detection count.
-
-- **Q** — quit.
-- **C** — switch to another working camera.
-
-If `runs/bottle_detector/weights/best.pt` is missing, train the detector first.
-The older launcher remains available:
+Optional flags:
 
 ```powershell
-python machine_model/machine_model/test_model.py
+python -m src.detection.live_camera --weights models/best.pt --conf 0.40 --frame-skip 3 --camera-index 0
 ```
 
-## Separate image-classification model
+### Keyboard Controls
 
-`machine_model/machine_model/train.py` is a separate MobileNetV2 image
-classifier. It classifies an entire image as one of the four materials; it
-does not produce bounding boxes and is not used by `live_camera.py`. Its
-expected image folders are:
+- **Q** — Quit and release camera resources.
+- **C** — Switch to the next available camera.
 
-```text
-assets/
-  aluminium/
-  glass/
-  hdpe/
-  plastic/
-```
+## Optional MobileNetV2 Classifier (Separate Experiment)
 
-Train it with:
+`src/training/train_classifier.py` (and backward-compatible `machine_model/machine_model/train.py`) is a standalone whole-image MobileNetV2 classifier. It is **not** used by `live_camera.py` and expects its own directory tree under `assets/classifier/{aluminium,glass,hdpe,plastic}/` so it does not conflict with YOLO datasets.
 
 ```powershell
-python machine_model/machine_model/train.py
+python -m src.training.train_classifier
 ```
 
-It saves `model_terbaik.keras` and updates `class_names.json`. The classifier
-script currently requires these to be the only directories directly under
-`assets/`; the YOLO dataset folders shown above cause its directory check to
-fail. Keep the classifier dataset in a separate workspace or adapt that
-script before using this legacy training path alongside the YOLO datasets.
+## Running Automated Tests
 
-## Evaluation notes
+```powershell
+python -m pytest -v
+```
 
-- The webcam detector can locate multiple objects in a frame; detections
-  depend on the quality and coverage of the training annotations.
-- The aluminium dataset's `test` split is currently included in detector
-  training by `train_yolo.py`. Do not treat it as a held-out evaluation set.
-- The PET dataset currently has `train` and `valid` splits only.
-- Evaluate on independent, held-out images and report appropriate metrics
-  such as precision, recall, and mAP. Avoid near-duplicate images across
-  training and evaluation splits.
-- Define the research scope consistently: decide whether aluminium includes
-  cans, and whether PET belongs in the broader `plastic` class.
+## Troubleshooting
+
+- **`YOLO detector model is missing`:** Train the detector first (`python -m src.training.train_yolo`) or pass `--weights <path>`.
+- **`No working camera found`:** Verify your webcam is connected, enabled in Windows Privacy settings, and not locked by another application.
+- **`Class mapping mismatch`:** Ensure `class_names.json`, `configs/bottle_dataset.yaml`, and the loaded `.pt` weights all use `["aluminium", "glass", "hdpe", "plastic"]`.
+
+## License & Attribution
+
+Licensed under the MIT License; see [LICENSE](LICENSE). Local datasets (`YOLO_imgs`, `aluminium_yolo`, `pet_yolo`) retain their respective upstream licenses and attributions.
