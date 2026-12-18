@@ -3,11 +3,15 @@ __pycache__/
 *.py[cod]
 *.pyd
 .venv/
+.venv-gpu/
 venv/
 env/
 
-# Training data and exploratory image samples
+# Training data, models, and generated outputs
 /assets/
+/models/
+/outputs/
+/runs/
 /trial/
 
 # IDE and operating-system files
@@ -24,3 +28,12 @@ Thumbs.db
 *.log
 .pytest_cache/
 .mypy_cache/
+
+# Locally trained model artifacts
+/model_terbaik.keras
+/model_terbaik.h5
+*.pt
+*.keras
+*.h5
+machine_model/machine_model/yolo_train.txt
+machine_model/machine_model/yolo_val.txt

@@ -1,0 +1,10 @@
+path: ./assets/combined_yolo
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: aluminium
+  1: glass
+  2: hdpe
+  3: plastic
