@@ -54,6 +54,18 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
+For development and running tests, install `requirements-dev.txt`:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+```
+
+For the optional MobileNetV2 image-classification experiment (requires TensorFlow), install `requirements-classifier.txt`:
+
+```powershell
+python -m pip install -r requirements-classifier.txt
+```
+
 ### GPU Notes
 
 - **NVIDIA CUDA GPU (recommended):** Install a CUDA-enabled PyTorch build matching your driver after activating `.venv`, then install `requirements.txt`.
